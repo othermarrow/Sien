@@ -1,7 +1,7 @@
 // 仕事記録（スマホ版 PWA）。時計版（shigoto-watch）のボタンをそのまま画面にしたもの。
 // 記録は端末の中（localStorage）だけに置き、「Excel にして送る」で .xlsx を作って、共有（Teams など）かダウンロードに出す。
 'use strict'
-const VERSION = '1.2.0'
+const VERSION = '1.3.0'
 const KEY = 'shigoto-pwa.v1'
 const ALL = '（全体）'
 const TARGET = '$TARGET'
@@ -95,7 +95,7 @@ function textToCats(text) {
 const mealTag = (h) => (h < 10 ? '朝食' : h < 15 ? '昼食' : h < 21 ? '夕食' : '間食')
 function load() {
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.log)) return d } catch (e) { /* 初めて */ }
-  return { persons: DEFAULT_PERSONS.slice(), cfgText: '', log: [], open: [], prefix: '仕事記録', vib: true, mode: 'share', remText: '', remOn: true, awake: false, fired: {} }
+  return { persons: DEFAULT_PERSONS.slice(), cfgText: '', log: [], open: [], prefix: '仕事記録', vib: true, mode: 'share' }
 }
 const D = load()
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)) } catch (e) { flash('保存できませんでした（端末の空きがありません）') } }
@@ -230,123 +230,9 @@ async function exportXlsx(range) {
 }
 
 
-// ---------- リマインド（shigoto-watch/shared/reminder.js と同じ書き方） ----------
-// 1 行に 1 件：「7:30 申し送り」（毎日）・「平日 10:00 服薬確認」・「月水金 19:00 入浴」・「12/3 14:00 面会」（その日だけ）
-const WDN = '日月火水木金土'
-const zen = (x) => String(x || '').replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/：/g, ':').replace(/／/g, '/').replace(/　/g, ' ')
-const REM_LINE = /^(?:(\d{1,2})(?:\/|月)(\d{1,2})日?\s*)?(?:(毎日|平日|土日|週末|[日月火水木金土]{1,7})\s*)?(\d{1,2})(?::(\d{2})|時(?:(\d{1,2})分?)?)\s*(.*)$/
-function daysOf(spec) {
-  if (!spec || spec === '毎日') return null
-  if (spec === '平日') return [1, 2, 3, 4, 5]
-  if (spec === '土日' || spec === '週末') return [0, 6]
-  return [...new Set([...spec].map((c) => WDN.indexOf(c)).filter((d) => d >= 0))]
-}
-function parseReminders(text) {
-  const out = []
-  for (const raw of String(text || '').split(/\r?\n/).slice(0, 100)) {
-    const t0 = zen(raw).trim().replace(/^(?:[-*・•]\s+|\d+[.)．]\s+)/, '')
-    if (!t0 || /^[#＃※>]/.test(t0) || t0.startsWith('//')) continue
-    const m = REM_LINE.exec(t0); if (!m) continue
-    const h = +m[4], mi = +(m[5] != null ? m[5] : m[6] != null ? m[6] : 0)
-    if (h > 23 || mi > 59) continue
-    let date = null
-    if (m[1]) { const mo = +m[1], d = +m[2]; if (mo < 1 || mo > 12 || d < 1 || d > 31) continue; date = { mo, d } }
-    const what = (m[7] || '').trim().slice(0, 24) || '予定'
-    const days = daysOf(m[3])
-    out.push({ key: `${date ? date.mo + '/' + date.d : ''}|${days ? days.join('') : '*'}|${h}:${mi}|${what}`, h, m: mi, what, days, date })
-  }
-  return out
-}
-const occursOn = (e, d) => (e.date ? d.getMonth() + 1 === e.date.mo && d.getDate() === e.date.d : !e.days || e.days.includes(d.getDay()))
-function dueNow(entries, now, fired) {
-  const out = []
-  for (const e of entries) {
-    if (!occursOn(e, now)) continue
-    const t = new Date(now.getFullYear(), now.getMonth(), now.getDate(), e.h, e.m, 0)
-    const diff = now - t, k = e.key + '@' + ymd(now.getTime())
-    if (diff >= -60000 && diff <= 10 * 60000 && !fired[k]) out.push(Object.assign({ firedKey: k }, e))
-  }
-  return out
-}
-function nextRem(entries, now) {
-  let best = null
-  for (const e of entries) for (let k = 0; k <= 8; k++) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + k, e.h, e.m, 0)
-    if (!occursOn(e, d) || d <= now) continue
-    if (!best || d < best.d) best = { e, d }
-    break
-  }
-  return best
-}
-const remLabel = (e) => `${e.h}:${pad(e.m)} ${e.what}`
-function remAlert(e) {
-  buzzPattern([300, 150, 300, 150, 300])
-  showBanner(`${e.h}時${pad(e.m)}分　「${e.what}」の時間です`)
-  try {
-    if ('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
-      navigator.serviceWorker.ready.then((reg) => reg.showNotification('仕事記録', { body: `${e.h}:${pad(e.m)}　${e.what}`, tag: e.firedKey, vibrate: [300, 150, 300], requireInteraction: true })).catch(() => {})
-    }
-  } catch (err) { /* 通知が使えない端末 */ }
-}
-function buzzPattern(p) { if (D.vib && navigator.vibrate) try { navigator.vibrate(p) } catch (e) { /* 無い端末 */ } }
-function showBanner(text) {
-  let b = document.getElementById('alert')
-  if (!b) { b = document.createElement('div'); b.id = 'alert'; document.body.append(b) }
-  const line = document.createElement('div'); line.className = 'item'
-  line.append(document.createTextNode(text))
-  const ok = document.createElement('button'); ok.textContent = '確認'; ok.className = 'sm'; ok.addEventListener('click', () => { line.remove(); if (!b.children.length) b.remove() })
-  line.append(ok); b.append(line)
-}
-function remCheck() {
-  if (!D.remOn) return
-  const now = new Date(), due = dueNow(parseReminders(D.remText), now, D.fired || {})
-  if (!due.length) return
-  D.fired = D.fired || {}
-  const today = ymd(now.getTime())
-  for (const k of Object.keys(D.fired)) if (!k.endsWith('@' + today)) delete D.fired[k]
-  for (const e of due) { D.fired[e.firedKey] = 1; remAlert(e) }
-  save()
-}
-// 画面を点けたままにする（リマインドは、アプリが開いているあいだだけ鳴るため）
-let wake = null
-async function keepAwake() {
-  try {
-    if (D.awake && 'wakeLock' in navigator && document.visibilityState === 'visible' && !wake) {
-      wake = await navigator.wakeLock.request('screen')
-      wake.addEventListener('release', () => { wake = null })
-    } else if (!D.awake && wake) { await wake.release(); wake = null }
-  } catch (e) { wake = null }
-}
-document.addEventListener('visibilitychange', () => { keepAwake(); remCheck() })
-
-// カレンダー（.ics）：カレンダーアプリに入れると、アプリを開いていなくても通知が鳴る
-function makeIcs(entries) {
-  const esc = (x) => String(x).replace(/[\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n')
-  const now = new Date(), stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`
-  const BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//shigoto-pwa//JA', 'CALSCALE:GREGORIAN']
-  entries.forEach((e, i) => {
-    let start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), e.h, e.m, 0), rule = ''
-    if (e.date) {
-      start = new Date(now.getFullYear(), e.date.mo - 1, e.date.d, e.h, e.m, 0)
-      if (start < now) start = new Date(now.getFullYear() + 1, e.date.mo - 1, e.date.d, e.h, e.m, 0)
-    } else {
-      for (let k = 0; k < 8; k++) { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + k, e.h, e.m, 0); if (occursOn(e, d)) { start = d; break } }
-      rule = e.days ? `RRULE:FREQ=WEEKLY;BYDAY=${e.days.map((d) => BY[d]).join(',')}` : 'RRULE:FREQ=DAILY'
-    }
-    const f = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`
-    const end = new Date(start.getTime() + 10 * 60000)
-    L.push('BEGIN:VEVENT', `UID:shigoto-${i}-${f(start)}@shigoto-pwa`, `DTSTAMP:${stamp}`, `DTSTART:${f(start)}`, `DTEND:${f(end)}`, `SUMMARY:${esc(e.what)}`)
-    if (rule) L.push(rule)
-    L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(e.what)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT')
-  })
-  L.push('END:VCALENDAR')
-  return L.join('\r\n') + '\r\n'
-}
-
-// ---------- 設定ファイル（ボタン・記号・リマインドをまとめて 1 つに。複数のスマホで同じ設定にする） ----------
+// ---------- 設定ファイル（ボタン・記号をまとめて 1 つに。複数のスマホで同じ設定にする） ----------
 function settingsObj() {
-  return { app: 'shigoto-pwa', format: 1, saved: new Date().toISOString(), persons: persons(), buttons: D.cfgText || catsToText(DEFAULT_CATS), reminders: D.remText || '', remOn: !!D.remOn, prefix: D.prefix || '仕事記録', vib: !!D.vib, mode: D.mode, awake: !!D.awake }
+  return { app: 'shigoto-pwa', format: 1, saved: new Date().toISOString(), persons: persons(), buttons: D.cfgText || catsToText(DEFAULT_CATS), prefix: D.prefix || '仕事記録', vib: !!D.vib, mode: D.mode }
 }
 function applySettings(o) {
   if (!o || o.app !== 'shigoto-pwa' || typeof o.format !== 'number') throw new Error('仕事記録の設定ファイルではありません')
@@ -356,13 +242,10 @@ function applySettings(o) {
     const c = textToCats(o.buttons)
     if (c) { D.cfgText = o.buttons === catsToText(DEFAULT_CATS) ? '' : o.buttons; msgs.push(`ボタン ${c.length} 分類`) }
   }
-  if (typeof o.reminders === 'string') { D.remText = o.reminders; msgs.push(`リマインド ${parseReminders(o.reminders).length} 件`) }
-  if (typeof o.remOn === 'boolean') D.remOn = o.remOn
   if (typeof o.prefix === 'string' && o.prefix.trim()) D.prefix = o.prefix.trim().slice(0, 30)
   if (typeof o.vib === 'boolean') D.vib = o.vib
   if (o.mode === 'share' || o.mode === 'download') D.mode = o.mode
-  if (typeof o.awake === 'boolean') D.awake = o.awake
-  save(); keepAwake()
+  save()
   return msgs.join('・')
 }
 async function giveFile(file, okText) {
@@ -383,18 +266,12 @@ function importSettings() {
     const f = inp.files && inp.files[0]; if (!f) return
     try {
       const o = JSON.parse(await f.text())
-      if (!confirm('この端末のボタン・記号・リマインドを、ファイルの内容に置きかえます。記録は消えません。よろしいですか？')) return
+      if (!confirm('この端末のボタン・記号を、ファイルの内容に置きかえます。記録は消えません。よろしいですか？')) return
       flash(`読み込みました：${applySettings(o)}`); render()
     } catch (e) { flash('読み込めませんでした：' + (e && e.message ? e.message : '形式が違います')) }
   })
   inp.click()
 }
-async function exportIcs() {
-  const es = parseReminders(D.remText)
-  if (!es.length) { flash('リマインドが書かれていません'); return }
-  await giveFile(new File([makeIcs(es)], `${D.prefix || '仕事記録'}リマインド.ics`, { type: 'text/calendar' }), `カレンダー用に書き出しました（${es.length} 件）`)
-}
-
 // ---------- 画面 ----------
 const $app = document.getElementById('app')
 function el(tag, attrs, ...kids) {
@@ -414,7 +291,6 @@ function render() {
 }
 function vWho() {
   $app.append(el('h2', { text: 'だれの記録ですか' }), flashEl())
-  { const n = D.remOn ? nextRem(parseReminders(D.remText), new Date()) : null; if (n) $app.append(el('div', { class: 'note', style: 'text-align:center', text: `次のリマインド：${pad(n.e.h)}:${pad(n.e.m)} ${n.e.what}` })) }
   for (const o of D.open || []) {
     const min = Math.max(1, Math.round((Date.now() - o.t) / 60000))
     $app.append(btn(`収まった：${o.p ? o.p + ' ' : ''}${o.b}（${min}分）`, () => settle(o), 'flag'))
@@ -422,7 +298,7 @@ function vWho() {
   const g = el('div', { class: 'grid' })
   g.append(btn('全体', () => { S.who = ALL; S.view = 'home'; render() }, 'wide big'))
   for (const p of persons()) g.append(btn(p, () => { S.who = p; S.view = 'home'; S.flash = ''; render() }, 'big'))
-  $app.append(g, el('div', { class: 'grid one', style: 'margin-top:14px' }, btn(`きょうの記録　${pick('today').length} 件`, () => { S.view = 'log'; S.undo = 0; render() }, 'sm'), btn('設定・Excel・リマインド', () => { S.view = 'set'; render() }, 'sm')))
+  $app.append(g, el('div', { class: 'grid one', style: 'margin-top:14px' }, btn(`きょうの記録　${pick('today').length} 件`, () => { S.view = 'log'; S.undo = 0; render() }, 'sm'), btn('設定・Excel', () => { S.view = 'set'; render() }, 'sm')))
 }
 function vHome() {
   const g = el('div', { class: 'grid' })
@@ -436,7 +312,7 @@ function vHome() {
   const open = (c) => { S.cat = c; S.picks = []; S.flash = ''; if (!c.steps.length) { finish(c, []); return } S.view = 'step'; render() }
   if (ai >= 0) g.append(btn(catLabel(all[ai]), () => open(all[ai]), 'red'))
   all.forEach((c, i) => { if (i !== ai) g.append(btn(c.name, () => open(c), c.flagOnly || c.always ? 'flag' : '')) })
-  $app.append(g, el('div', { class: 'grid one', style: 'margin-top:14px' }, btn(`きょうの記録　${pick('today').length} 件`, () => { S.view = 'log'; S.undo = 0; render() }, 'sm'), btn('設定・Excel・リマインド', () => { S.view = 'set'; render() }, 'sm')))
+  $app.append(g, el('div', { class: 'grid one', style: 'margin-top:14px' }, btn(`きょうの記録　${pick('today').length} 件`, () => { S.view = 'log'; S.undo = 0; render() }, 'sm'), btn('設定・Excel', () => { S.view = 'set'; render() }, 'sm')))
 }
 function vStep() {
   const c = S.cat, k = S.picks.length
@@ -473,22 +349,10 @@ function vSet() {
     el('div', { class: 'note', text: 'Android の Chrome は、アプリが保存先のフォルダを直接指定することはできません。「共有」なら、Teams・OneDrive・メールなど、そのとき送り先を選べます。「ダウンロード」は端末の「ダウンロード」に入ります（Chrome の設定の「ダウンロード前に保存場所を確認する」を入れると、そのつど場所を選べます）。' }))
   // 2 設定ファイル
   $app.append(el('h2', { text: '設定ファイル（複数のスマホで同じ設定に）' }), grid(
-    btn('設定を書き出す（ボタン・記号・リマインド）', exportSettings, 'big'),
+    btn('設定を書き出す（ボタン・記号）', exportSettings, 'big'),
     btn('設定ファイルを読み込む', importSettings, 'sm')),
-    el('div', { class: 'note', text: '1 台で設定して「書き出す」→ Teams などで他のスマホに送り、そのスマホで「読み込む」。置きかえるのは設定だけで、記録は変わりません。ファイル名の頭・バイブ・送り方・画面を点けたままも、いっしょに入ります。' }))
-  // 3 リマインド
-  const next = nextRem(parseReminders(D.remText), new Date())
-  const rta = el('textarea', { spellcheck: 'false', style: 'min-height:130px', placeholder: '7:30 申し送り\n平日 10:00 服薬確認\n月水金 19:00 入浴\n12/3 14:00 面会' }); rta.value = D.remText || ''
-  $app.append(el('h2', { text: 'リマインド' }),
-    el('label', { text: '1 行に 1 件（毎日：7:30 …／平日・土日・月水金：平日 8:00 …／その日だけ：12/3 14:00 …）' }), rta,
-    grid(btn('リマインドを保存', () => { D.remText = rta.value; save(); flash(`リマインドを保存しました（${parseReminders(rta.value).length} 件）`); render() }, 'sm')),
-    el('div', { class: 'note', text: next ? `次：${next.d.getMonth() + 1}/${next.d.getDate()} ${remLabel(next.e)}` : '予定はまだありません' }),
-    el('label', { text: 'リマインド' }), sel([[1, '入（アプリを開いているあいだ鳴る）'], [0, '切']], D.remOn ? 1 : 0, (v) => { D.remOn = v === '1'; save() }),
-    el('label', { text: '画面を点けたままにする（開いているあいだ、リマインドを逃さないため。電池は減る）' }), sel([[0, '消えてよい'], [1, '点けたまま']], D.awake ? 1 : 0, (v) => { D.awake = v === '1'; save(); keepAwake() }),
-    grid(btn('通知を許可する', async () => { try { const r = await Notification.requestPermission(); flash(r === 'granted' ? '通知を許可しました' : '通知は許可されませんでした') } catch (e) { flash('この端末では通知が使えません') } }, 'sm'),
-      btn('カレンダーに入れる（.ics を書き出す）', exportIcs, 'sm')),
-    el('div', { class: 'note', text: 'このアプリは、閉じているあいだは鳴らせません（Chrome の決まり）。閉じていても確実に鳴らしたい予定は、「カレンダーに入れる」で書き出した .ics を開いて、Google カレンダーなどに取り込んでください（毎日・曜日の繰り返しも入ります）。' }))
-  // 4 その他
+    el('div', { class: 'note', text: '1 台で設定して「書き出す」→ Teams などで他のスマホに送り、そのスマホで「読み込む」。置きかえるのは設定だけで、記録は変わりません。ファイル名の頭・バイブ・送り方も、いっしょに入ります。' }))
+  // 3 その他
   const prefix = el('input', { value: D.prefix || '', maxlength: '30' })
   prefix.addEventListener('change', () => { D.prefix = prefix.value.trim() || '仕事記録'; save() })
   const per = el('input', { value: persons().join(' '), maxlength: '200' })
@@ -511,7 +375,6 @@ function tick() {
   document.getElementById('date').textContent = `${n.getMonth() + 1}月${n.getDate()}日（${WD[n.getDay()]}）`
   document.getElementById('time').textContent = `${pad(n.getHours())}:${pad(n.getMinutes())}`
 }
-tick(); setInterval(() => { tick(); remCheck() }, 5000)
-keepAwake(); remCheck()
+tick(); setInterval(tick, 5000)
 render()
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})
