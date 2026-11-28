@@ -55,3 +55,6 @@ Teams へ自動で上げる（Power Automate などの Webhook）のは、職場
 - `xlsx.js` 外部のものを使わない、最小の .xlsx 書き出し
 - `sw.js` オフラインでも開けるようにする（ファイルを足したら `FILES` に足し、`VERSION` を上げる）
 - `manifest.webmanifest`・`icons/` インストール用
+
+---
+公開先：https://othermarrow.github.io/Sien/ （GitHub Pages。`main` に入れると自動で置き直す）
