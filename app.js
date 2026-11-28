@@ -1,7 +1,7 @@
 // 仕事記録（スマホ版 PWA）。時計版（shigoto-watch）のボタンをそのまま画面にしたもの。
 // 記録は端末の中（localStorage）だけに置き、「Excel にして送る」で .xlsx を作って、共有（Teams など）かダウンロードに出す。
 'use strict'
-const VERSION = '1.3.0'
+const VERSION = '1.4.0'
 const KEY = 'shigoto-pwa.v1'
 const ALL = '（全体）'
 const TARGET = '$TARGET'
@@ -101,7 +101,7 @@ const D = load()
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)) } catch (e) { flash('保存できませんでした（端末の空きがありません）') } }
 const cats = () => (D.cfgText && textToCats(D.cfgText)) || DEFAULT_CATS
 const persons = () => (D.persons && D.persons.length ? D.persons : DEFAULT_PERSONS)
-const S = { view: 'who', who: '', cat: null, picks: [], flash: '', undo: 0 }
+const S = { view: 'who', who: '', cat: null, picks: [], flash: '', undo: 0, when: null, back: 'home', free: null, editId: 0 }
 const optText = (o) => (typeof o === 'string' ? o : o.t)
 const optFlag = (o) => typeof o !== 'string' && !!o.flag
 const hasRoles = (c) => !!(c && c.roles && c.roles.some((x) => /^[ABCF]/.test(x || '')))
@@ -116,10 +116,10 @@ const buzz = (n) => { if (D.vib && navigator.vibrate) try { navigator.vibrate(n)
 function flash(t) { S.flash = t; const el = document.querySelector('.flash'); if (el) el.textContent = t }
 
 // ---------- 記録 ----------
-function makeRec(cat, picks, p, now) {
+function makeRec(cat, picks, p, now, id) {
   const h = new Date(now).getHours()
   const flag = !!cat.always || !!cat.flagOnly || picks.some(optFlag)
-  return { id: now, t: now, p: cat.whole ? '' : p === ALL ? '' : p, c: cat.tag === 'meal' ? mealTag(h) : cat.name, v: picks.map(optText), flag, r: hasRoles(cat) ? picks.map((_, i) => cat.roles[i] || '') : undefined }
+  return { id: id || now, t: now, p: cat.whole ? '' : p === ALL ? '' : p, c: cat.tag === 'meal' ? mealTag(h) : cat.name, v: picks.map(optText), flag, r: hasRoles(cat) ? picks.map((_, i) => cat.roles[i] || '') : undefined }
 }
 function split(r) {
   const o = { A: [], B: [], C: [], F: [], power: '' }
@@ -145,8 +145,12 @@ function body(r) {
 }
 const line = (r) => (r.p ? `[${r.p}] ` : '') + body(r) + (r.flag ? ' ★要追記' : '')
 
+// 記録のあとの id は、記録した瞬間（重ならないように）。t は、あったこと の時刻（「記録の時刻」で直せる）
+function newId() { let i = Date.now(); while (D.log.some((r) => r.id === i)) i++; return i }
+const eventTime = () => S.when || Date.now()
 function finish(cat, picks) {
-  const rec = makeRec(cat, picks, cur(), Date.now())
+  const rec = makeRec(cat, picks, cur(), eventTime(), newId())
+  S.when = null
   D.log.push(rec)
   if (hasRoles(cat) && (rec.r || []).some((x) => /^B/.test(x))) {
     const b = picks.filter((_, i) => /^B/.test(cat.roles[i] || '') && !/強さ/.test(cat.roles[i])).map(optText).join('・') || cat.name
@@ -156,8 +160,9 @@ function finish(cat, picks) {
   S.cat = null; S.picks = []; S.who = ''; S.view = 'who'; S.flash = `記録しました：${line(rec)}`; render()
 }
 function settle(o) {
-  const now = Date.now(), min = Math.max(1, Math.round((now - o.t) / 60000))
-  D.log.push({ id: now, t: now, p: o.p, c: '収束', v: [o.b], ref: o.id, dur: min, flag: false })
+  const t = eventTime(), min = Math.max(1, Math.round((t - o.t) / 60000))
+  S.when = null
+  D.log.push({ id: newId(), t, p: o.p, c: '収束', v: [o.b], ref: o.id, dur: min, flag: false })
   D.open = (D.open || []).filter((x) => x.id !== o.id)
   save(); buzz(40); S.who = ''; S.view = 'who'; S.flash = `収まった：${o.p ? o.p + ' ' : ''}${o.b}（${min}分）`; render()
 }
@@ -287,10 +292,11 @@ function render() {
   $app.replaceChildren()
   const v = S.view
   document.getElementById('head').textContent = v === 'who' ? '' : `${cur() === ALL ? '全体' : cur()}　未送信 ${D.log.filter((r) => !r.del && !r.s).length} 件`
-  ;({ who: vWho, home: vHome, step: vStep, log: vLog, set: vSet }[v] || vWho)()
+  ;({ who: vWho, home: vHome, step: vStep, log: vLog, set: vSet, when: vWhen, free: vFree, edit: vEdit }[v] || vWho)()
 }
 function vWho() {
   $app.append(el('h2', { text: 'だれの記録ですか' }), flashEl())
+  $app.append(whenBtn('who'))
   for (const o of D.open || []) {
     const min = Math.max(1, Math.round((Date.now() - o.t) / 60000))
     $app.append(btn(`収まった：${o.p ? o.p + ' ' : ''}${o.b}（${min}分）`, () => settle(o), 'flag'))
@@ -308,11 +314,12 @@ function vHome() {
     const min = Math.max(1, Math.round((Date.now() - o.t) / 60000))
     $app.append(btn(`収まった：${o.p ? o.p + ' ' : ''}${o.b}（${min}分）`, () => settle(o), 'flag'))
   }
+  $app.append(whenBtn('home'))
   const all = cats(), ai = all.findIndex((c) => c.name === '行動')
   const open = (c) => { S.cat = c; S.picks = []; S.flash = ''; if (!c.steps.length) { finish(c, []); return } S.view = 'step'; render() }
   if (ai >= 0) g.append(btn(catLabel(all[ai]), () => open(all[ai]), 'red'))
   all.forEach((c, i) => { if (i !== ai) g.append(btn(c.name, () => open(c), c.flagOnly || c.always ? 'flag' : '')) })
-  $app.append(g, el('div', { class: 'grid one', style: 'margin-top:14px' }, btn(`きょうの記録　${pick('today').length} 件`, () => { S.view = 'log'; S.undo = 0; render() }, 'sm'), btn('設定・Excel', () => { S.view = 'set'; render() }, 'sm')))
+  $app.append(g, el('div', { class: 'grid one', style: 'margin-top:14px' }, btn('自由入力（文字を打つ）', () => { S.free = { mode: 'memo', text: '', flag: false }; S.view = 'free'; S.flash = ''; render() }, 'big'), btn(`きょうの記録（直す・消す）　${pick('today').length} 件`, () => { S.view = 'log'; S.undo = 0; render() }, 'sm'), btn('設定・Excel', () => { S.view = 'set'; render() }, 'sm')))
 }
 function vStep() {
   const c = S.cat, k = S.picks.length
@@ -320,17 +327,98 @@ function vStep() {
   $app.append(el('h2', { text: `${catLabel(c)}${c.steps.length > 1 ? `　${k + 1}/${c.steps.length}` : ''}${c.whole ? '' : '　' + cur()}${rl ? '　' + rl : ''}` }), flashEl())
   let opts = c.steps[k]
   if (opts === TARGET) opts = persons().filter((x) => x !== cur()).concat(['職員'])
+  $app.append(whenBtn('step'))
   const g = el('div', { class: 'grid' })
   for (const o of opts) g.append(btn(optText(o), () => { S.picks.push(o); if (S.picks.length >= c.steps.length) finish(c, S.picks); else { buzz(15); render() } }, optFlag(o) ? 'flag' : ''))
-  $app.append(g, el('div', { class: 'grid one', style: 'margin-top:14px' }, btn(k > 0 ? '◀ ひとつ前' : '◀ もどる', () => { if (k > 0) S.picks.pop(); else { S.view = 'home'; S.cat = null } render() }, 'sm')))
+  $app.append(g, el('div', { class: 'grid one', style: 'margin-top:14px' }, btn('その他（文字を打つ）', () => { S.free = { mode: 'step', text: '', flag: false }; S.view = 'free'; S.flash = ''; render() }, 'sm'), btn(k > 0 ? '◀ ひとつ前' : '◀ もどる', () => { if (k > 0) S.picks.pop(); else { S.view = 'home'; S.cat = null } render() }, 'sm')))
 }
 function vLog() {
   $app.append(el('h2', { text: 'きょうの記録' }), flashEl())
-  const rows = pick('today').slice().reverse()
+  const rows = pick('today').slice().sort((a, b) => b.t - a.t)
   if (!rows.length) $app.append(el('div', { class: 'note', text: 'きょうの記録は、まだありません' }))
-  for (const r of rows) $app.append(el('div', { class: 'row' + (r.flag ? ' flag' : '') + (r.s ? ' sent' : '') }, el('small', { text: hm(r.t) + ' ' }), (r.s ? '' : '・') + line(r)))
-  $app.append(el('div', { class: 'note', text: '・は、まだ Excel に出していないもの' }),
+  for (const r of rows) $app.append(el('div', { class: 'row tap' + (r.flag ? ' flag' : '') + (r.s ? ' sent' : ''), on: () => { S.editId = r.id; S.view = 'edit'; S.flash = ''; render() } }, el('small', { text: hm(r.t) + ' ' }), (r.s ? '' : '・') + line(r), el('small', { text: '　✎' })))
+  $app.append(el('div', { class: 'note', text: '・は、まだ Excel に出していないもの。行をタップすると、時刻や文字を直したり、消したりできます' }),
     el('div', { class: 'grid one' }, btn(S.undo ? 'もう一度押すと、直前の記録を取り消します' : '直前を取り消す', undoLast, 'sm'), btn('◀ もどる', () => { S.view = S.who ? 'home' : 'who'; render() }, 'sm')))
+}
+
+// ---------- 記録の時刻（あとから記録するとき）・自由入力・記録の直し ----------
+function whenBtn(back) {
+  return btn(S.when ? `記録の時刻：${hm(S.when)}（いまではない）` : '記録の時刻：いま（変えるにはここ）', () => { S.back = back; S.view = 'when'; render() }, S.when ? 'flag sm' : 'sm')
+}
+function setWhen(ms) { S.when = ms; S.view = S.back || 'home'; S.flash = ms ? `記録の時刻を ${hm(ms)} にしました（次の 1 件だけ）` : '記録の時刻を、いまに戻しました'; render() }
+function parseTimeIn(v, base) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v || ''); if (!m) return null
+  const d = new Date(base); d.setHours(+m[1], +m[2], 0, 0); return d.getTime()
+}
+function vWhen() {
+  $app.append(el('h2', { text: '記録の時刻（次の 1 件だけ）' }), flashEl())
+  const g = el('div', { class: 'grid' })
+  g.append(btn('いま', () => setWhen(null), 'wide big'))
+  for (const m of [5, 10, 15, 30, 60, 120]) g.append(btn(`${m} 分前`, () => setWhen(Date.now() - m * 60000), 'big'))
+  const inp = el('input', { type: 'time', value: hm(S.when || Date.now()) })
+  $app.append(g, el('label', { text: '時刻を指定（きょうの時刻。いまより先なら、きのうの時刻になります）' }), inp,
+    el('div', { class: 'grid one', style: 'margin-top:10px' }, btn('この時刻にする', () => {
+      let t = parseTimeIn(inp.value, Date.now()); if (t === null) { flash('時刻を入れてください'); return }
+      if (t > Date.now() + 60000) t -= 86400000
+      setWhen(t)
+    }, 'big'), btn('◀ もどる', () => { S.view = S.back || 'home'; render() }, 'sm')))
+}
+function vFree() {
+  const F = S.free || { mode: 'memo', text: '', flag: false }
+  const inStep = F.mode === 'step'
+  const title = inStep ? `${catLabel(S.cat)}　${cur()}　その他（文字を打つ）` : `自由入力　${cur() === ALL ? '全体' : cur()}`
+  $app.append(el('h2', { text: title }), flashEl())
+  const ta = el('textarea', { spellcheck: 'false', style: 'min-height:' + (inStep ? '80' : '160') + 'px', maxlength: '300' }); ta.value = F.text
+  ta.addEventListener('input', () => { F.text = ta.value })
+  const cb = el('input', { type: 'checkbox', style: 'width:auto;margin-right:8px' }); cb.checked = !!F.flag
+  cb.addEventListener('change', () => { F.flag = cb.checked })
+  const done = () => {
+    const t = ta.value.trim().slice(0, 300)
+    if (!t) { flash('文字を入れてください'); return }
+    if (inStep) {
+      S.picks.push(F.flag ? { t, flag: true } : t); S.free = null
+      if (S.picks.length >= S.cat.steps.length) finish(S.cat, S.picks); else { S.view = 'step'; render() }
+      return
+    }
+    const rec = { id: newId(), t: eventTime(), p: cur() === ALL ? '' : cur(), c: '自由記入', v: [t], flag: !!F.flag }
+    S.when = null; S.free = null; D.log.push(rec); save(); buzz(40)
+    S.who = ''; S.view = 'who'; S.flash = `記録しました：${line(rec)}`; render()
+  }
+  $app.append(ta, el('label', { style: 'display:flex;align-items:center' }, cb, '★要追記（あとで書き足す印）'),
+    el('div', { class: 'note', text: '利用者さんの名前は書かず、記号（A1 など）で書いてください。' }),
+    el('div', { class: 'grid one', style: 'margin-top:10px' }, whenBtn('free'), btn('記録する', done, 'big'), btn('◀ もどる', () => { S.free = null; S.view = inStep ? 'step' : 'home'; render() }, 'sm')))
+}
+function vEdit() {
+  const r = D.log.find((x) => x.id === S.editId)
+  if (!r) { S.view = 'log'; render(); return }
+  $app.append(el('h2', { text: '記録を直す' }), flashEl(), el('div', { class: 'row' }, line(r)))
+  const di = el('input', { type: 'date', value: ymd(r.t) }), ti = el('input', { type: 'time', value: hm(r.t) })
+  const free = r.c === '自由記入'
+  const ta = el('textarea', { spellcheck: 'false', style: 'min-height:100px', maxlength: '300' }); ta.value = (r.v || []).join('・')
+  const cb = el('input', { type: 'checkbox', style: 'width:auto;margin-right:8px' }); cb.checked = !!r.flag
+  const save1 = () => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(di.value), tm = /^(\d{1,2}):(\d{2})$/.exec(ti.value)
+    if (!m || !tm) { flash('日付と時刻を入れてください'); return }
+    const t = new Date(+m[1], +m[2] - 1, +m[3], +tm[1], +tm[2], 0).getTime()
+    r.t = t
+    if (free) { const x = ta.value.trim().slice(0, 300); if (!x) { flash('文字を入れてください'); return } r.v = [x] }
+    r.flag = cb.checked
+    const o = (D.open || []).find((x) => x.id === r.id); if (o) o.t = t
+    if (r.c === '収束' && r.ref) { const src = D.log.find((x) => x.id === r.ref); if (src) r.dur = Math.max(1, Math.round((t - src.t) / 60000)) }
+    for (const x of D.log) if (x.c === '収束' && x.ref === r.id) { x.dur = Math.max(1, Math.round((x.t - t) / 60000)); x.s = 0 }
+    r.s = 0                                   // 直したので、「まだ送っていない」に戻す（次の Excel に入る）
+    save(); S.flash = `直しました：${line(r)}`; S.view = 'log'; render()
+  }
+  const del = () => {
+    if (!confirm('この記録を消します。よろしいですか？')) return
+    D.log = D.log.filter((x) => x !== r); D.open = (D.open || []).filter((x) => x.id !== r.id)
+    save(); S.flash = '記録を消しました'; S.view = 'log'; render()
+  }
+  $app.append(el('label', { text: '日付' }), di, el('label', { text: '時刻' }), ti)
+  if (free) $app.append(el('label', { text: '内容（自由入力）' }), ta)
+  $app.append(el('label', { style: 'display:flex;align-items:center;margin-top:12px' }, cb, '★要追記'),
+    el('div', { class: 'note', text: '直すと「まだ送っていない」に戻り、次の Excel にも入ります。送り済みの Excel と二重になるので、Teams 側の古い行は消してください。' }),
+    el('div', { class: 'grid one', style: 'margin-top:10px' }, btn('直したものを保存', save1, 'big'), btn('この記録を消す', del, 'sm'), btn('◀ もどる', () => { S.view = 'log'; render() }, 'sm')))
 }
 function sel(opts, val, on) {
   const x = el('select', {}, ...opts.map(([v, t]) => { const o = el('option', { value: String(v), text: t }); if (String(val) === String(v)) o.selected = true; return o }))
