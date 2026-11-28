@@ -1,7 +1,7 @@
 // 仕事記録（スマホ版 PWA）。時計版（shigoto-watch）のボタンをそのまま画面にしたもの。
 // 記録は端末の中（localStorage）だけに置き、「Excel にして送る」で .xlsx を作って、共有（Teams など）かダウンロードに出す。
 'use strict'
-const VERSION = '1.0.0'
+const VERSION = '1.1.0'
 const KEY = 'shigoto-pwa.v1'
 const ALL = '（全体）'
 const TARGET = '$TARGET'
@@ -43,14 +43,14 @@ const DEFAULT_CATS = [
 
 // ---------- ボタンの書き方（ボタン.md と同じ）：文字 ⇔ 定義 ----------
 function catsToText(cats) {
-  const out = ['※ 分類は「## 名前」。段は「1. 選択肢 | 選択肢」。* を頭につけると ★要追記。', '※ 見出しのあとの [脈] [常に★] [全体] [印のみ] [時刻] は、そのままの意味。段の頭の [A:..][B:..][C:..][F:..] は行動分析の役割。', '']
+  const out = ['※ 分類は「## 名前」。段は「1. 選択肢, 選択肢」（区切りは , 。、や | でも読む）。* を頭につけると ★要追記。', '※ 見出しのあとの [脈] [常に★] [全体] [印のみ] [時刻] は、そのままの意味。段の頭の [A:..][B:..][C:..][F:..] は行動分析の役割。', '']
   for (const c of cats) {
     const tags = []
     if (c.hr) tags.push('脈'); if (c.always) tags.push('常に★'); if (c.whole) tags.push('全体'); if (c.flagOnly) tags.push('印のみ'); if (c.tag === 'meal') tags.push('時刻')
     out.push('## ' + c.name + (tags.length ? ' [' + tags.join(' ') + ']' : ''))
     c.steps.forEach((st, i) => {
       const role = c.roles && c.roles[i] ? '[' + c.roles[i] + '] ' : ''
-      out.push(`${i + 1}. ${role}` + (st === TARGET ? '$対象' : st.map((o) => (typeof o === 'string' ? o : '*' + o.t)).join(' | ')))
+      out.push(`${i + 1}. ${role}` + (st === TARGET ? '$対象' : st.map((o) => (typeof o === 'string' ? o : '*' + o.t)).join(', ')))
     })
     out.push('')
   }
@@ -80,7 +80,7 @@ function textToCats(text) {
     ;(cur.roles = cur.roles || [])
     if (['$対象', '＄対象', '$TARGET'].includes(body.replace(/\s/g, ''))) { cur.steps.push(TARGET); cur.roles.push(role); continue }
     const opts = []
-    for (let o of body.split(/[|｜]/)) {
+    for (let o of body.split(/[,，、|｜]/)) {
       o = o.trim(); if (!o) continue
       const flag = '*★＊'.includes(o[0]); o = o.replace(/^[*★＊]+/, '').trim()
       if (o && opts.length < 24) opts.push(flag ? { t: o.slice(0, 12), flag: true } : o.slice(0, 12))
@@ -153,13 +153,13 @@ function finish(cat, picks) {
     D.open = (D.open || []).concat([{ id: rec.id, t: rec.t, p: rec.p, b }]).slice(-3)
   }
   save(); buzz(40)
-  S.cat = null; S.picks = []; S.view = 'home'; S.flash = `記録しました：${line(rec)}`; render()
+  S.cat = null; S.picks = []; S.who = ''; S.view = 'who'; S.flash = `記録しました：${line(rec)}`; render()
 }
 function settle(o) {
   const now = Date.now(), min = Math.max(1, Math.round((now - o.t) / 60000))
   D.log.push({ id: now, t: now, p: o.p, c: '収束', v: [o.b], ref: o.id, dur: min, flag: false })
   D.open = (D.open || []).filter((x) => x.id !== o.id)
-  save(); buzz(40); S.flash = `収まった：${o.p ? o.p + ' ' : ''}${o.b}（${min}分）`; render()
+  save(); buzz(40); S.who = ''; S.view = 'who'; S.flash = `収まった：${o.p ? o.p + ' ' : ''}${o.b}（${min}分）`; render()
 }
 const cur = () => S.who || ALL
 function undoLast() {
@@ -248,6 +248,10 @@ function render() {
 }
 function vWho() {
   $app.append(el('h2', { text: 'だれの記録ですか' }), flashEl())
+  for (const o of D.open || []) {
+    const min = Math.max(1, Math.round((Date.now() - o.t) / 60000))
+    $app.append(btn(`収まった：${o.p ? o.p + ' ' : ''}${o.b}（${min}分）`, () => settle(o), 'flag'))
+  }
   const g = el('div', { class: 'grid' })
   g.append(btn('全体', () => { S.who = ALL; S.view = 'home'; render() }, 'wide big'))
   for (const p of persons()) g.append(btn(p, () => { S.who = p; S.view = 'home'; S.flash = ''; render() }, 'big'))
