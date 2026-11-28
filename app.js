@@ -1,7 +1,7 @@
 // 仕事記録（スマホ版 PWA）。時計版（shigoto-watch）のボタンをそのまま画面にしたもの。
 // 記録は端末の中（localStorage）だけに置き、「Excel にして送る」で .xlsx を作って、共有（Teams など）かダウンロードに出す。
 'use strict'
-const VERSION = '1.4.1'
+const VERSION = '1.4.2'
 const KEY = 'shigoto-pwa.v1'
 const ALL = '（全体）'
 const TARGET = '$TARGET'
@@ -106,6 +106,7 @@ const optText = (o) => (typeof o === 'string' ? o : o.t)
 const optFlag = (o) => typeof o !== 'string' && !!o.flag
 const hasRoles = (c) => !!(c && c.roles && c.roles.some((x) => /^[ABCF]/.test(x || '')))
 const roleLabel = (r) => { const m = /^([ABCF])(?::(.+))?$/.exec(r || ''); return m ? m[2] || { A: 'きっかけ', B: '行動', C: '結果', F: '機能' }[m[1]] : '' }
+const isBeh = (c) => c.name === '行動' || c.name === '行動分析'
 const catLabel = (c) => (c.name === '行動' ? '行動分析' : c.name)
 const pad = (n) => String(n).padStart(2, '0')
 const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
@@ -315,7 +316,7 @@ function vHome() {
     $app.append(btn(`収まった：${o.p ? o.p + ' ' : ''}${o.b}（${min}分）`, () => settle(o), 'flag'))
   }
   $app.append(whenBtn('home'))
-  const all = cats(), ai = all.findIndex((c) => c.name === '行動')
+  const all = cats(), ai = all.findIndex(isBeh)
   const open = (c) => { S.cat = c; S.picks = []; S.flash = ''; if (!c.steps.length) { finish(c, []); return } S.view = 'step'; render() }
   if (ai >= 0) g.append(btn(catLabel(all[ai]), () => open(all[ai]), 'red'))
   all.forEach((c, i) => { if (i !== ai) g.append(btn(c.name, () => open(c), c.flagOnly || c.always ? 'flag' : '')) })
