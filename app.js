@@ -12,7 +12,7 @@ const PARTS = ['頭', '顔', '目', '口', '首', '肩', '腕', '手', '指', '�
 const DEGREE = ['発赤', '擦過傷', '切り傷', '打撲', '腫れ', '出血', '内出血', '水疱', f('要受診')]
 const HOW = ['叩く', '蹴る', '噛む', '抓る', '引っ掻く', '髪を引く', '押す', '頭突き', '物を投げる', 'その他']
 // 公開するので、初期値は仮の記号。本物の記号は、設定の「利用者の記号」で入れる（端末の中だけに残る）
-const DEFAULT_PERSONS = ['A1', 'B1']
+const DEFAULT_PERSONS = []   // 空欄：記号は、設定で入れる（公開のアプリには、利用者さんの記号を入れない）
 const DEFAULT_CATS = [
   { name: '食事', tag: 'meal', steps: [['全量', '8割', '半分', '少量', '拒否', 'おかわり']] },
   { name: '排泄', steps: [['尿', '便', '尿と便'], ['トイレで', '介助あり', '失禁', '下痢', '便秘気味']] },
@@ -305,6 +305,7 @@ function vWho() {
   const g = el('div', { class: 'grid' })
   g.append(btn('全体', () => { S.who = ALL; S.view = 'home'; render() }, 'wide big'))
   for (const p of persons()) g.append(btn(p, () => { S.who = p; S.view = 'home'; S.flash = ''; render() }, 'big'))
+  if (!persons().length) $app.append(el('div', { class: 'note', text: '利用者の記号がまだありません。「設定・Excel」で、記号を入れてください（なくても「全体」で記録できます）。' }))
   $app.append(g, el('div', { class: 'grid one', style: 'margin-top:14px' }, btn(`きょうの記録　${pick('today').length} 件`, () => { S.view = 'log'; S.undo = 0; render() }, 'sm'), btn('設定・Excel', () => { S.view = 'set'; render() }, 'sm')))
 }
 function vHome() {
