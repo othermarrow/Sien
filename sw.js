@@ -1,5 +1,5 @@
 /* 仕事記録：オフラインでも開けるようにする。ファイルを足したら FILES に足し、VERSION を上げる。 */
-const VERSION = "shigoto-pwa-v7";
+const VERSION = "shigoto-pwa-v8";
 const FILES = ["./", "./index.html", "./app.js", "./xlsx.js", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png"];
 self.addEventListener("install", (e) => {
