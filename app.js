@@ -1,7 +1,7 @@
 // 仕事記録（スマホ版 PWA）。時計版（shigoto-watch）のボタンをそのまま画面にしたもの。
 // 記録は端末の中（localStorage）だけに置き、「Excel にして送る」で .xlsx を作って、共有（Teams など）かダウンロードに出す。
 'use strict'
-const VERSION = '1.5.0'
+const VERSION = '1.5.3'
 const KEY = 'shigoto-pwa.v1'
 const ALL = '（全体）'
 const TARGET = '$TARGET'
@@ -180,11 +180,11 @@ function undoLast() {
 
 // ---------- Excel ----------
 function rowsFor(recs) {
-  const head = ['日付', '時刻', '利用者', '分類', '内容', 'きっかけ(A)', '行動(B)', '強さ', '対応(C)', '機能', '★要追記', '収まるまで(分)']
+  const head = ['利用者', '日付', '時刻', '分類', '内容', 'きっかけ(A)', '行動(B)', '強さ', '対応(C)', '機能', '★要追記', '収まるまで(分)']
   const rows = [head]
   for (const r of recs.slice().sort((a, b) => a.t - b.t)) {
     const s = isAbc(r) ? split(r) : null
-    rows.push([ymd(r.t), hm(r.t), r.p || '', r.c, r.c === '収束' ? `${(r.v || []).join('・')} が収まった` : (r.v || []).join('・'),
+    rows.push([r.p || '', ymd(r.t), hm(r.t), r.c, r.c === '収束' ? `${(r.v || []).join('・')} が収まった` : (r.v || []).join('・'),
       s ? s.A.join('・') : '', s ? s.B.join('・') : '', s ? s.power : '', s ? s.C.join('・') : '', s ? s.F.join('・') : '', r.flag ? '★' : '', r.c === '収束' ? r.dur : ''])
   }
   return rows
@@ -217,7 +217,7 @@ async function exportXlsx(range) {
   const recs = pick(range)
   if (!recs.length) { flash('送る記録がありません'); return }
   const bytes = window.makeXlsx([
-    { name: '記録', freeze: true, widths: [12, 7, 8, 10, 34, 18, 14, 8, 20, 12, 9, 12], rows: rowsFor(recs) },
+    { name: '記録', freeze: true, widths: [8, 12, 7, 10, 34, 18, 14, 8, 20, 12, 9, 12], rows: rowsFor(recs) },
     { name: '行動分析', widths: [14, 18, 12, 18], rows: analysisRows(recs) }
   ])
   const stamp = new Date(); const name = `${D.prefix || '仕事記録'}_${ymd(stamp.getTime()).replace(/-/g, '')}_${pad(stamp.getHours())}${pad(stamp.getMinutes())}.xlsx`
@@ -322,7 +322,14 @@ function remRender() {
       el('button', { class: 'remok', text: '済', on: () => { remDoneSet().k.push(r.key); save(); remRender() } })))
   }
   if (due.length > 4) box.append(el('div', { class: 'remrow dim', text: `ほか ${due.length - 4} 件（設定の一覧で見られます）` }))
-  if (next) box.append(el('div', { class: 'remrow dim', text: `次：${pad(next.h)}:${pad(next.mi)}　${next.text}` }))
+  if (next) {
+    const left = remMin(next) - nm
+    const soon = left <= 10
+    box.append(el('div', { class: 'remrow next' + (soon ? ' soon' : '') },
+      el('span', { class: 'rl', text: '次のリマインド' }),
+      el('span', { class: 'rt', text: `${pad(next.h)}:${pad(next.mi)}　${next.text}` }),
+      el('span', { class: 'rm', text: left >= 60 ? `あと ${Math.floor(left / 60)} 時間${left % 60 ? left % 60 + ' 分' : ''}` : `あと ${left} 分` })))
+  } else if (list.length) box.append(el('div', { class: 'remrow dim', text: 'きょうのリマインドは、もうありません' }))
 }
 function remCheck() {
   if (!D.remText) return
@@ -405,7 +412,7 @@ function vLog() {
   $app.append(el('h2', { text: 'きょうの記録' }), flashEl())
   const rows = pick('today').slice().sort((a, b) => b.t - a.t)
   if (!rows.length) $app.append(el('div', { class: 'note', text: 'きょうの記録は、まだありません' }))
-  for (const r of rows) $app.append(el('div', { class: 'row tap' + (r.flag ? ' flag' : '') + (r.s ? ' sent' : ''), on: () => { S.editId = r.id; S.view = 'edit'; S.flash = ''; render() } }, el('small', { text: hm(r.t) + ' ' }), (r.s ? '' : '・') + line(r), el('small', { text: '　✎' })))
+  for (const r of rows) $app.append(el('div', { class: 'row tap' + (r.flag ? ' flag' : '') + (r.s ? ' sent' : ''), on: () => { S.editId = r.id; S.view = 'edit'; S.flash = ''; render() } }, el('small', { text: (r.p ? r.p + '　' : '') + hm(r.t) + ' ' }), (r.s ? '' : '・') + body(r) + (r.flag ? ' ★要追記' : ''), el('small', { text: '　✎' })))
   $app.append(el('div', { class: 'note', text: '・は、まだ Excel に出していないもの。行をタップすると、時刻や文字を直したり、消したりできます' }),
     el('div', { class: 'grid one' }, btn(S.undo ? 'もう一度押すと、直前の記録を取り消します' : '直前を取り消す', undoLast, 'sm'), btn('◀ もどる', () => { S.view = S.who ? 'home' : 'who'; render() }, 'sm')))
 }
