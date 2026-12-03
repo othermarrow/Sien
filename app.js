@@ -1,7 +1,7 @@
 // 仕事記録（スマホ版 PWA）。時計版（shigoto-watch）のボタンをそのまま画面にしたもの。
 // 記録は端末の中（localStorage）だけに置き、「Excel にして送る」で .xlsx を作って、共有（Teams など）かダウンロードに出す。
 'use strict'
-const VERSION = '1.5.3'
+const VERSION = '1.6.0'
 const KEY = 'shigoto-pwa.v1'
 const ALL = '（全体）'
 const TARGET = '$TARGET'
@@ -550,4 +550,24 @@ function tick() {
 tick(); setInterval(() => { tick(); remCheck() }, 5000)
 render(); remCheck()
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); remCheck() } })
+// ---------- 戻る操作（1.6.0）：どの画面でもトップへ。記録の途中なら確認。トップで 2 回続けて戻ると、終了の確認 ----------
+const unsaved = () => (S.view === 'step' && S.picks.length > 0) || (S.view === 'free' && !!S.free && !!String(S.free.text || '').trim())
+let backAt = 0, leaving = false
+function toTop() { S.cat = null; S.picks = []; S.free = null; S.who = ''; S.view = 'who'; S.flash = ''; S.undo = 0; render() }
+function onBack() {
+  if (leaving) return
+  const guard = () => history.pushState({ g: 1 }, '')
+  if (S.view !== 'who') {
+    if (unsaved() && !confirm('保存していない記録があります。\n破棄して、トップへ戻りますか？')) { guard(); return }
+    guard(); toTop(); return
+  }
+  const now = Date.now()
+  if (now - backAt < 4000) {
+    if (confirm('アプリを終了しますか？')) { leaving = true; history.back(); return }   // 履歴の先頭なら、アプリが閉じる
+    backAt = 0; guard(); return
+  }
+  backAt = now; guard(); flash('もう一度「戻る」を押すと、終了の確認が出ます')
+}
+if (!(history.state && history.state.g === 1)) { history.replaceState({ g: 0 }, ''); history.pushState({ g: 1 }, '') }
+window.addEventListener('popstate', onBack)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})
