@@ -1,7 +1,7 @@
 // 仕事記録（スマホ版 PWA）。時計版（shigoto-watch）のボタンをそのまま画面にしたもの。
 // 記録は端末の中（localStorage）だけに置き、「Excel にして送る」で .xlsx を作って、共有（Teams など）かダウンロードに出す。
 'use strict'
-const VERSION = '1.4.2'
+const VERSION = '1.5.0'
 const KEY = 'shigoto-pwa.v1'
 const ALL = '（全体）'
 const TARGET = '$TARGET'
@@ -95,7 +95,7 @@ function textToCats(text) {
 const mealTag = (h) => (h < 10 ? '朝食' : h < 15 ? '昼食' : h < 21 ? '夕食' : '間食')
 function load() {
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.log)) return d } catch (e) { /* 初めて */ }
-  return { persons: DEFAULT_PERSONS.slice(), cfgText: '', log: [], open: [], prefix: '仕事記録', vib: true, mode: 'share' }
+  return { persons: DEFAULT_PERSONS.slice(), cfgText: '', log: [], open: [], prefix: '仕事記録', vib: true, mode: 'share', remText: '', remDone: {}, remNotify: false }
 }
 const D = load()
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)) } catch (e) { flash('保存できませんでした（端末の空きがありません）') } }
@@ -238,7 +238,7 @@ async function exportXlsx(range) {
 
 // ---------- 設定ファイル（ボタン・記号をまとめて 1 つに。複数のスマホで同じ設定にする） ----------
 function settingsObj() {
-  return { app: 'shigoto-pwa', format: 1, saved: new Date().toISOString(), persons: persons(), buttons: D.cfgText || catsToText(DEFAULT_CATS), prefix: D.prefix || '仕事記録', vib: !!D.vib, mode: D.mode }
+  return { app: 'shigoto-pwa', format: 1, saved: new Date().toISOString(), persons: persons(), buttons: D.cfgText || catsToText(DEFAULT_CATS), prefix: D.prefix || '仕事記録', vib: !!D.vib, mode: D.mode, reminders: D.remText || '' }
 }
 function applySettings(o) {
   if (!o || o.app !== 'shigoto-pwa' || typeof o.format !== 'number') throw new Error('仕事記録の設定ファイルではありません')
@@ -251,6 +251,7 @@ function applySettings(o) {
   if (typeof o.prefix === 'string' && o.prefix.trim()) D.prefix = o.prefix.trim().slice(0, 30)
   if (typeof o.vib === 'boolean') D.vib = o.vib
   if (o.mode === 'share' || o.mode === 'download') D.mode = o.mode
+  if (typeof o.reminders === 'string') { D.remText = o.reminders.slice(0, 4000); msgs.push(`リマインド ${parseRem(D.remText).length}`) }
   save()
   return msgs.join('・')
 }
@@ -277,6 +278,72 @@ function importSettings() {
     } catch (e) { flash('読み込めませんでした：' + (e && e.message ? e.message : '形式が違います')) }
   })
   inp.click()
+}
+
+// ---------- リマインド（1.5.0）：開いているあいだ、画面に出し、時刻に振動・通知する ----------
+// 閉じているあいだは鳴らせない（PWA の決まり）。閉じているときの予定は、カレンダーや時計のアラームに任せる。
+// 書き方：1 行 1 件。「7:30 薬を飲む」「平日 8:00 申し送り」「土日 9:00 ○○」「月水金 14:30 ○○」「毎日」も可。
+const REM_DAYS = { 毎日: [0, 1, 2, 3, 4, 5, 6], 平日: [1, 2, 3, 4, 5], 土日: [0, 6], 週末: [0, 6], 休日: [0, 6] }
+function parseRem(text) {
+  const out = []
+  for (const ln of String(text || '').split(/\r?\n/)) {
+    const t = ln.trim().replace(/[：]/g, ':').replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 65248))
+    if (!t || t[0] === '※' || t[0] === '#' || t.startsWith('//')) continue
+    const m = /^(?:(毎日|平日|土日|週末|休日|[日月火水木金土・、,]+)\s*)?(\d{1,2}):(\d{2})\s*(.*)$/.exec(t)
+    if (!m) continue
+    const h = +m[2], mi = +m[3]; if (h > 23 || mi > 59) continue
+    let days = REM_DAYS['毎日']
+    if (m[1]) days = REM_DAYS[m[1]] || [...new Set([...m[1]].map((c) => WD.indexOf(c)).filter((x) => x >= 0))]
+    if (!days.length) continue
+    out.push({ key: `${pad(h)}:${pad(mi)} ${m[4] || ''}`, h, mi, days, text: (m[4] || '').trim().slice(0, 60) || 'リマインド' })
+    if (out.length >= 30) break
+  }
+  return out
+}
+const remToday = (now) => parseRem(D.remText).filter((r) => r.days.includes(new Date(now).getDay())).sort((a, b) => a.h * 60 + a.mi - (b.h * 60 + b.mi))
+function remDoneSet() {
+  const d = ymd(Date.now())
+  if (!D.remDone || D.remDone.d !== d) D.remDone = { d, k: [] }
+  return D.remDone
+}
+const remMin = (r) => r.h * 60 + r.mi
+let remFired = {}                               // きょう、もう鳴らしたもの（再読み込みしても二重に鳴らないよう、Done と別に持つ）
+function remRender() {
+  const box = document.getElementById('rem'); if (!box) return
+  box.replaceChildren()
+  const now = new Date(), nm = now.getHours() * 60 + now.getMinutes()
+  const done = remDoneSet().k
+  const list = remToday(now.getTime())
+  const due = list.filter((r) => remMin(r) <= nm && !done.includes(r.key))
+  const next = list.find((r) => remMin(r) > nm)
+  for (const r of due.slice(-4)) {
+    const late = nm - remMin(r)
+    box.append(el('div', { class: 'remrow due' }, el('span', { text: `🔔 ${pad(r.h)}:${pad(r.mi)}　${r.text}${late >= 1 ? `（${late >= 60 ? Math.floor(late / 60) + '時間' + (late % 60 ? late % 60 + '分' : '') : late + '分'}前）` : ''}` }),
+      el('button', { class: 'remok', text: '済', on: () => { remDoneSet().k.push(r.key); save(); remRender() } })))
+  }
+  if (due.length > 4) box.append(el('div', { class: 'remrow dim', text: `ほか ${due.length - 4} 件（設定の一覧で見られます）` }))
+  if (next) box.append(el('div', { class: 'remrow dim', text: `次：${pad(next.h)}:${pad(next.mi)}　${next.text}` }))
+}
+function remCheck() {
+  if (!D.remText) return
+  const now = new Date(), nm = now.getHours() * 60 + now.getMinutes(), d = ymd(now.getTime())
+  if (remFired.d !== d) remFired = { d, k: {} }
+  for (const r of remToday(now.getTime())) {
+    if (remMin(r) !== nm || remFired.k[r.key] || remDoneSet().k.includes(r.key)) continue
+    remFired.k[r.key] = 1
+    buzz([200, 100, 200, 100, 300])
+    if (D.remNotify && 'Notification' in window && Notification.permission === 'granted') {
+      const opt = { body: r.text, tag: 'rem-' + r.key, renotify: true, icon: 'icons/icon-192.png', vibrate: [200, 100, 200] }
+      try { navigator.serviceWorker && navigator.serviceWorker.ready ? navigator.serviceWorker.ready.then((g) => g.showNotification(`${pad(r.h)}:${pad(r.mi)} 仕事記録`, opt)).catch(() => new Notification(r.text, opt)) : new Notification(r.text, opt) } catch (e) { /* 出せない端末 */ }
+    }
+  }
+  remRender()
+}
+async function remAskNotify() {
+  if (!('Notification' in window)) { flash('この端末では通知が使えません'); return }
+  const p = await Notification.requestPermission()
+  D.remNotify = p === 'granted'; save()
+  flash(p === 'granted' ? '通知を許可しました（アプリが動いているあいだだけ鳴ります）' : '通知は許可されませんでした（画面の表示と振動だけで知らせます）'); render()
 }
 // ---------- 画面 ----------
 const $app = document.getElementById('app')
@@ -437,11 +504,19 @@ function vSet() {
     el('label', { text: '送り方（Excel・設定ファイル・カレンダー共通）' }),
     sel([['share', '共有（Teams などを選ぶ）'], ['download', 'ダウンロードに保存']], D.mode, (v) => { D.mode = v; save() }),
     el('div', { class: 'note', text: 'Android の Chrome は、アプリが保存先のフォルダを直接指定することはできません。「共有」なら、Teams・OneDrive・メールなど、そのとき送り先を選べます。「ダウンロード」は端末の「ダウンロード」に入ります（Chrome の設定の「ダウンロード前に保存場所を確認する」を入れると、そのつど場所を選べます）。' }))
+  // 1.5 リマインド
+  const rta = el('textarea', { spellcheck: 'false', style: 'min-height:130px', placeholder: '7:30 薬を飲む\n平日 8:00 申し送り\n月水金 14:30 面会の準備' }); rta.value = D.remText || ''
+  const rl = parseRem(rta.value)
+  $app.append(el('h2', { text: 'リマインド（画面に出す）' }),
+    el('label', { text: '1 行に 1 件：「7:30 薬を飲む」「平日 8:00 申し送り」「土日 9:00 …」「月水金 14:30 …」' }), rta,
+    el('div', { class: 'grid' }, btn('リマインドを保存', () => { D.remText = rta.value.slice(0, 4000); save(); flash(`リマインドを保存しました（${parseRem(D.remText).length} 件）`); render() }, 'big'),
+      btn(D.remNotify && 'Notification' in window && Notification.permission === 'granted' ? '通知：入（動いているあいだ）' : '通知を許可する', remAskNotify, 'sm')),
+    el('div', { class: 'note', text: `いま ${rl.length} 件。時刻を過ぎて「済」を押していないものが、画面の上に出ます（きょうの分だけ。日が変わると戻ります）。アプリが開いている（裏に回っていてもまだ動いている）あいだは、時刻に振動し、許可すれば通知も出ます。閉じているあいだは鳴らせません（PWA の決まり）。大事な予定は、カレンダーや時計のアラームにも入れてください。` }))
   // 2 設定ファイル
   $app.append(el('h2', { text: '設定ファイル（複数のスマホで同じ設定に）' }), grid(
     btn('設定を書き出す（ボタン・記号）', exportSettings, 'big'),
     btn('設定ファイルを読み込む', importSettings, 'sm')),
-    el('div', { class: 'note', text: '1 台で設定して「書き出す」→ Teams などで他のスマホに送り、そのスマホで「読み込む」。置きかえるのは設定だけで、記録は変わりません。ファイル名の頭・バイブ・送り方も、いっしょに入ります。' }))
+    el('div', { class: 'note', text: '1 台で設定して「書き出す」→ Teams などで他のスマホに送り、そのスマホで「読み込む」。置きかえるのは設定だけで、記録は変わりません。ファイル名の頭・リマインド・バイブ・送り方も、いっしょに入ります。' }))
   // 3 その他
   const prefix = el('input', { value: D.prefix || '', maxlength: '30' })
   prefix.addEventListener('change', () => { D.prefix = prefix.value.trim() || '仕事記録'; save() })
@@ -465,6 +540,7 @@ function tick() {
   document.getElementById('date').textContent = `${n.getMonth() + 1}月${n.getDate()}日（${WD[n.getDay()]}）`
   document.getElementById('time').textContent = `${pad(n.getHours())}:${pad(n.getMinutes())}`
 }
-tick(); setInterval(tick, 5000)
-render()
+tick(); setInterval(() => { tick(); remCheck() }, 5000)
+render(); remCheck()
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); remCheck() } })
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})

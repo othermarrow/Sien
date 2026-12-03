@@ -41,11 +41,19 @@ textarea{min-height:200px;font-family:ui-monospace,monospace;font-size:14px;line
 .note{color:var(--dim);font-size:13px;line-height:1.6;margin:6px 2px}
 .stack>*+*{margin-top:10px}
 .who{font-size:20px}
+#rem:empty{display:none}
+#rem{margin:8px 0 0}
+.remrow{display:flex;align-items:center;gap:8px;padding:8px 10px;margin-bottom:6px;border-radius:10px;font-size:15px;line-height:1.4}
+.remrow.due{background:#2a2417;color:var(--warn);border:1px solid #5a4a22}
+.remrow.due span{flex:1}
+.remrow.dim{color:var(--dim);font-size:13px;padding:2px 6px}
+.remok{min-height:40px;min-width:56px;font-size:16px;background:#3a3220;color:var(--warn)}
 .pill{display:inline-block;padding:2px 10px;border:1px solid var(--line);border-radius:99px;color:var(--dim);font-size:13px}
 </style>
 </head>
 <body>
 <div id="clock"><div id="date"></div><div id="time"></div><div id="head"></div></div>
+<div id="rem"></div>
 <div id="app"></div>
 <script src="xlsx.js"></script>
 <script src="app.js"></script>
