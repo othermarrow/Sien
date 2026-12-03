@@ -1,8 +1,6 @@
 # 仕事記録（スマホ版 PWA）
 
 時計版（`shigoto-watch/`）のボタンを、そのままスマホの画面にしたもの。Termux も Obsidian も要らない。
-ミナモ（会話）は無し。記録は端末の中に置き、**Excel（.xlsx）にして、共有で Teams などへ送る**。
-
 > 実機（Android の Chrome）ではまだ確かめていない。Excel の中身は、Python の openpyxl で読めることだけ確かめた。
 
 ## 使い方
