@@ -82,7 +82,9 @@ header button:active{transform:scale(.92)}
 /* 最後の特別な項目 */
 .row.special .label{background:var(--label);box-shadow:inset 0 0 0 3px var(--edge),inset 0 0 0 6px var(--label),inset 0 0 0 9px #e8362e;color:#e8362e}
 .row.special.locked .track{opacity:.55}
-.row{touch-action:none}.row.on{cursor:default}
+.row{touch-action:none;position:relative}
+/* 押せる範囲を、行のすきま・本体の左右の余白までひろげる（見えない） */
+.row::before{content:"";position:absolute;top:calc(var(--gap,8px)/-2);bottom:calc(var(--gap,8px)/-2);left:-18px;right:-18px}.row.on{cursor:default}
 .row.next .track{animation:nextp 1.4s ease-in-out infinite}
 @keyframes nextp{50%{box-shadow:inset 0 3px 6px rgba(0,0,0,.22),0 0 0 4px var(--o),0 0 14px 3px var(--o)}}
 .row.special.ready .label{animation:ready 1.2s infinite}
@@ -487,7 +489,7 @@ function drawSheet(){
     <div class="line"><label>日付が変わったら全部もとに戻す</label>${tg("gDay",S.daily)}</div>
     <div class="line"><button class="sb red" id="resetAll">全部のリストをもとに戻す</button></div>
   </div>
-  <p class="hint">列のどこでも、タップ・左へスライド・長押しで済み（○）になります。順番どおりにだけ済にでき、済になったら動きません（↺ でもとに戻る）。設定で切り替えられます。見出しを左右になぞるか ◀ ▶ でリストを切り替えます。<br>スライドチェック v5</p>`;
+  <p class="hint">列のどこでも、タップ・左へスライド・長押しで済み（○）になります。順番どおりにだけ済にでき、済になったら動きません（↺ でもとに戻る）。設定で切り替えられます。見出しを左右になぞるか ◀ ▶ でリストを切り替えます。<br>スライドチェック v6</p>`;
 }
 sb.addEventListener("click",e=>{
   const s=cur(),t=e.target.closest("[data-pick],[data-th],[data-up],[data-del],button");if(!t)return;
