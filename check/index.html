@@ -86,6 +86,9 @@ header button:active{transform:scale(.92)}
 /* 押せる範囲を、行のすきま・本体の左右の余白までひろげる（見えない） */
 .row::before{content:"";position:absolute;top:calc(var(--gap,8px)/-2);bottom:calc(var(--gap,8px)/-2);left:-18px;right:-18px}.row.on{cursor:default}
 .row.next .track{animation:nextp 1.4s ease-in-out infinite}
+.row.wait .track{opacity:.7}
+.row.wait .track::after{content:attr(data-cd);position:absolute;inset:0;display:grid;place-items:center;font-size:30px;font-weight:900;color:var(--ink);opacity:.55;pointer-events:none}
+html,body{touch-action:none}#sheet{touch-action:pan-y}
 @keyframes nextp{50%{box-shadow:inset 0 3px 6px rgba(0,0,0,.22),0 0 0 4px var(--o),0 0 14px 3px var(--o)}}
 .row.special.ready .label{animation:ready 1.2s infinite}
 @keyframes ready{50%{box-shadow:inset 0 0 0 3px var(--edge),inset 0 0 0 6px var(--label),inset 0 0 0 9px #e8362e,0 0 22px 6px #ffcf33}}
@@ -341,7 +344,7 @@ function progress(fx){
   $("count").textContent=done+" / "+rows.length;
   const sp=rowsEl.querySelector(".row.special");
   if(sp){const ok=regDone();sp.classList.toggle("locked",(seqOn(s)||s.lock)&&!ok);sp.classList.toggle("ready",ok&&!s.special.on&&s.items.length>0)}
-  const f=firstOpen();[...rowsEl.children].forEach((el,i)=>el.classList.toggle("next",seqOn(s)&&i===f));
+  updateWait();
 }
 
 /* 順番・固定の決まり */
@@ -352,52 +355,80 @@ function allowed(r){
   if(seqOn(s))return rows.slice(0,i).every(x=>x.it.on);
   return !(r.sp&&s.lock&&!regDone());
 }
-function nope(row,r){
+function nope(row,r,w){
   const s=cur(),rows=allRows(),f=rows[firstOpen()];
   row.classList.remove("nope");void row.offsetWidth;row.classList.add("nope");
   SND.nope();buzz([40,40,40]);
-  toast(seqOn(s)&&f?"順番に。つぎは「"+(f.it.t||"　")+"」":"先にほかを済ませてから");
+  if(w==="wait"||(w==null&&cool()>0&&allowed(r)))toast("あと "+cool()+" 秒");
+  else toast(seqOn(s)&&f?"順番に。つぎは「"+(f.it.t||"　")+"」":"先にほかを済ませてから");
 }
 
-/* 列ぜんたい（つまみもラベルも）をタップ・スライド・長押し → 済み。済みになったら動かない */
-function bindTrack(row,r){
-  const tr=row.querySelector(".track"),kn=row.querySelector(".knob");
-  let x0=0,p0=1,moved=false,id=null,lastP=1,held=false,tm=null,blocked=false;
-  const stopHold=()=>{clearTimeout(tm);tm=null};
-  row.addEventListener("pointerdown",e=>{
-    ac();
-    if(r.it.on&&fixOn(cur()))return;            // 済みは動かない
-    id=e.pointerId;row.setPointerCapture(id);x0=e.clientX;p0=r.it.on?0:1;moved=false;held=false;lastP=p0;
-    blocked=!r.it.on&&!allowed(r);
-    if(!blocked)tr.classList.add("drag");
-    stopHold();tm=setTimeout(()=>{       // 長押し：動かさず押し続けるとつまみが自動でスライド
-      tm=null;if(moved||id==null)return;held=true;tr.classList.remove("drag");
-      if(blocked){nope(row,r);return}
-      SND.slide();buzz(8);set(row,r,!r.it.on);
+/* 画面ぜんたいで反応：どこをタップ・スライド・長押ししても、次の一つが動く */
+let lastAt=0;
+const gapSec=s=>s.gap==null?5:s.gap;
+function cool(){return Math.max(0,Math.ceil((lastAt+gapSec(cur())*1000-Date.now())/1000))}
+function updateWait(){
+  const s=cur(),f=firstOpen(),c=cool();
+  [...rowsEl.children].forEach((el,i)=>{
+    const mine=seqOn(s)&&i===f;
+    el.classList.toggle("wait",mine&&c>0);el.classList.toggle("next",mine&&c===0);
+    if(mine&&c>0)el.querySelector(".track").dataset.cd=c;
+  });
+}
+setInterval(updateWait,250);
+function bindTrack(){}   // 反応は画面ぜんたい（下の initGesture）が受け持つ
+const UI="header,#sheet,button,input,select,textarea,#toast";
+function targetRow(e){
+  const s=cur(),rows=allRows(),els=[...rowsEl.children];
+  const hit=e.target.closest?e.target.closest(".row"):null,hi=hit?els.indexOf(hit):-1;
+  if(hi>=0&&rows[hi].it.on&&!fixOn(s))return{row:hit,r:rows[hi]};          // 済の取り消し（固定オフのとき）
+  if(seqOn(s)){const i=firstOpen();return i<0?null:{row:els[i],r:rows[i]}}
+  if(hi>=0&&!rows[hi].it.on)return{row:hit,r:rows[hi]};
+  return null;
+}
+let G=null;
+function endG(){if(G){clearTimeout(G.tm);G.tr.classList.remove("drag");G=null}}
+function why(r){return !allowed(r)?"order":"wait"}
+function initGesture(){
+  addEventListener("contextmenu",e=>e.preventDefault());
+  addEventListener("pointerdown",e=>{
+    if($("sheet").classList.contains("open"))return;
+    if(e.target.closest&&e.target.closest(UI))return;
+    ac();const t=targetRow(e);if(!t)return;endG();
+    const tr=t.row.querySelector(".track"),kn=t.row.querySelector(".knob");
+    G={row:t.row,r:t.r,tr,kn,id:e.pointerId,x0:e.clientX,p0:t.r.it.on?0:1,moved:false,held:false,tm:null};
+    G.last=G.p0;G.blocked=!t.r.it.on&&(!allowed(t.r)||cool()>0);
+    if(!G.blocked)tr.classList.add("drag");
+    G.tm=setTimeout(()=>{            // 長押し：動かさず押し続けるとつまみが自動でスライド
+      const g=G;if(!g||g.moved)return;g.held=true;g.tr.classList.remove("drag");
+      if(g.blocked){nope(g.row,g.r,why(g.r));return}
+      SND.slide();buzz(8);set(g.row,g.r,!g.r.it.on);
     },350);
   });
-  row.addEventListener("pointermove",e=>{
-    if(e.pointerId!==id||held)return;
-    const dx=e.clientX-x0;if(Math.abs(dx)>6){moved=true;stopHold()}if(!moved||blocked)return;
-    const p=Math.max(0,Math.min(1,p0+dx/(tr.clientWidth*.5)));kn.style.setProperty("--p",p);
-    if(Math.abs(p-lastP)>.25){SND.slide();lastP=p}
+  addEventListener("pointermove",e=>{
+    const g=G;if(!g||e.pointerId!==g.id||g.held)return;
+    const dx=e.clientX-g.x0;if(Math.abs(dx)>6){g.moved=true;clearTimeout(g.tm)}
+    if(!g.moved||g.blocked)return;
+    const p=Math.max(0,Math.min(1,g.p0+dx/Math.min(g.tr.clientWidth*.5,90)));g.kn.style.setProperty("--p",p);
+    if(Math.abs(p-g.last)>.25){SND.slide();g.last=p}
   });
   const end=e=>{
-    if(e.pointerId!==id)return;id=null;stopHold();tr.classList.remove("drag");
-    if(held){held=false;return}
-    if(blocked){if(!moved||Math.abs(e.clientX-x0)>20)nope(row,r);kn.style.setProperty("--p",1);return}
-    const want=moved?parseFloat(kn.style.getPropertyValue("--p"))<.5:!r.it.on;
-    set(row,r,want);
+    const g=G;if(!g||e.pointerId!==g.id)return;
+    const keep=g.held;endG();if(keep)return;
+    if(g.blocked){if(!g.moved||Math.abs(e.clientX-g.x0)>20)nope(g.row,g.r,why(g.r));g.kn.style.setProperty("--p",1);return}
+    const want=g.moved?parseFloat(g.kn.style.getPropertyValue("--p"))<.5:!g.r.it.on;
+    set(g.row,g.r,want);
   };
-  row.addEventListener("pointerup",end);row.addEventListener("pointercancel",end);
+  addEventListener("pointerup",end);addEventListener("pointercancel",end);
 }
 function set(row,r,on){
   const s=cur(),kn=row.querySelector(".knob");
-  if(on&&!allowed(r)){kn.style.setProperty("--p",1);nope(row,r);return}
+  if(on&&!allowed(r)){kn.style.setProperty("--p",1);nope(row,r,"order");return}
+  if(on&&!r.it.on&&cool()>0){kn.style.setProperty("--p",1);nope(row,r,"wait");return}
   if(!on&&r.it.on&&fixOn(s)){kn.style.setProperty("--p",0);return}
   kn.style.setProperty("--p",on?0:1);
   if(on===r.it.on){SND.slide();return}
-  r.it.on=on;row.classList.toggle("on",on);save();
+  r.it.on=on;if(on)lastAt=Date.now();row.classList.toggle("on",on);save();
   const rc=row.querySelector(".mk.o").getBoundingClientRect(),x=rc.left+rc.width/2,y=rc.top+rc.height/2;
   if(on){
     if(r.sp){party(row);progress(true);return}
@@ -429,13 +460,13 @@ function party(row){
 
 /* ───── 操作 ───── */
 let tt;function toast(m){const t=$("toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),1600)}
-function go(d){if(S.sets.length<2)return;S.cur=(S.cur+d+S.sets.length)%S.sets.length;save();SND.slide();buzz(10);render();
+function go(d){if(S.sets.length<2)return;lastAt=0;S.cur=(S.cur+d+S.sets.length)%S.sets.length;save();SND.slide();buzz(10);render();
   dev.animate([{transform:`translateX(${d*40}px)`,opacity:.3},{transform:"none",opacity:1}],{duration:260,easing:"cubic-bezier(.2,1.4,.4,1)"})}
 $("prev").onclick=()=>{ac();go(-1)};$("next").onclick=()=>{ac();go(1)};
 let sx=null;$("title").addEventListener("pointerdown",e=>sx=e.clientX);
 $("title").addEventListener("pointerup",e=>{if(sx!=null&&Math.abs(e.clientX-sx)>40)go(e.clientX<sx?1:-1);sx=null});
 $("reset").onclick=()=>{ac();resetCur(true)};
-function resetCur(fx){const s=cur();if(!s.items.some(i=>i.on)&&!s.special.on){toast("もう全部もとどおり");return}
+function resetCur(fx){const s=cur();lastAt=0;if(!s.items.some(i=>i.on)&&!s.special.on){toast("もう全部もとどおり");return}
   s.items.forEach(i=>i.on=false);s.special.on=false;save();
   if(fx){[...rowsEl.querySelectorAll(".knob")].forEach((k,i)=>setTimeout(()=>{k.style.setProperty("--p",1);SND.slide()},i*60));
     setTimeout(()=>{render();toast("もとに戻しました")},rowsEl.children.length*60+200);buzz(20)}else render()}
@@ -477,6 +508,7 @@ function drawSheet(){
     <div class="line"><input type="text" id="spT" value="${esc(s.special.t)}" placeholder="例：コーヒー"></div>
     <div class="line"><label>順番どおりにしか済にできない</label>${tg("sSeq",seqOn(s))}</div>
     <div class="line"><label>済になったら動かない（↺ でもとに戻す）</label>${tg("sFix",fixOn(s))}</div>
+    <div class="line"><label style="flex:none">つぎの ○ まで <b id="gapv">${gapSec(s)}</b> 秒</label><input type="range" id="sGap" min="0" max="30" step="1" value="${gapSec(s)}"></div>
     <div class="line"><label>順番オフのとき：最後は、ほかが済むまで動かない</label>${tg("spLock",s.lock)}</div>
     <div class="line"><button class="sb" id="try">演出をためす</button></div>
   </div>
@@ -489,7 +521,7 @@ function drawSheet(){
     <div class="line"><label>日付が変わったら全部もとに戻す</label>${tg("gDay",S.daily)}</div>
     <div class="line"><button class="sb red" id="resetAll">全部のリストをもとに戻す</button></div>
   </div>
-  <p class="hint">列のどこでも、タップ・左へスライド・長押しで済み（○）になります。順番どおりにだけ済にでき、済になったら動きません（↺ でもとに戻る）。設定で切り替えられます。見出しを左右になぞるか ◀ ▶ でリストを切り替えます。<br>スライドチェック v6</p>`;
+  <p class="hint">画面のどこでも、タップ・左へスライド・長押しで次の一つが済み（○）になります。一つ済にしたら、設定の秒数（初期値 5 秒）が過ぎるまで次は済にできません。順番どおりにだけ済にでき、済になったら動きません（↺ でもとに戻る）。設定で切り替えられます。見出しを左右になぞるか ◀ ▶ でリストを切り替えます。<br>スライドチェック v7</p>`;
 }
 sb.addEventListener("click",e=>{
   const s=cur(),t=e.target.closest("[data-pick],[data-th],[data-up],[data-del],button");if(!t)return;
@@ -513,6 +545,7 @@ sb.addEventListener("input",e=>{
   const s=cur(),t=e.target;
   if(t.dataset.it!=null){s.items[+t.dataset.it].t=t.value}
   else if(t.id==="sName")s.name=t.value;
+  else if(t.id==="sGap"){s.gap=+t.value;const g=document.getElementById("gapv");if(g)g.textContent=t.value}
   else if(t.id==="spT")s.special.t=t.value;
   else if(t.id==="gVol"){S.vol=+t.value;if(MASTER)MASTER.gain.value=S.vol}
   save();
@@ -530,7 +563,7 @@ const _open=openSheet;openSheet=function(){_open();history.pushState({m:1},"")};
 addEventListener("popstate",()=>{if($("sheet").classList.contains("open")){$("sheet").classList.remove("open");render()}});
 $("close").onclick=()=>{if(history.state&&history.state.m===1)history.back();else{$("sheet").classList.remove("open");render()}};
 
-dailyCheck();render();
+dailyCheck();render();initGesture();
 if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 </script>
 </body>
