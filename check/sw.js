@@ -1,5 +1,5 @@
 /* スライドチェック：ファイルを取っておき、オフラインでも開く。ファイルを変えたら VERSION を上げる。 */
-const VERSION = "slidecheck-v7";
+const VERSION = "slidecheck-v8";
 const FILES = ["./", "./index.html", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png"];
 self.addEventListener("install", e => {
@@ -7,7 +7,7 @@ self.addEventListener("install", e => {
 });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys()
-    .then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k))))
+    .then(ks => Promise.all(ks.filter(k => k.startsWith("slidecheck-") && k !== VERSION).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", e => {

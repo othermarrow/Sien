@@ -365,7 +365,7 @@ function nope(row,r,w){
 
 /* 画面ぜんたいで反応：どこをタップ・スライド・長押ししても、次の一つが動く */
 let lastAt=0;
-const gapSec=s=>s.gap==null?5:s.gap;
+const gapSec=s=>s.gap==null?3:s.gap;
 function cool(){return Math.max(0,Math.ceil((lastAt+gapSec(cur())*1000-Date.now())/1000))}
 function updateWait(){
   const s=cur(),f=firstOpen(),c=cool();
@@ -521,7 +521,7 @@ function drawSheet(){
     <div class="line"><label>日付が変わったら全部もとに戻す</label>${tg("gDay",S.daily)}</div>
     <div class="line"><button class="sb red" id="resetAll">全部のリストをもとに戻す</button></div>
   </div>
-  <p class="hint">画面のどこでも、タップ・左へスライド・長押しで次の一つが済み（○）になります。一つ済にしたら、設定の秒数（初期値 5 秒）が過ぎるまで次は済にできません。順番どおりにだけ済にでき、済になったら動きません（↺ でもとに戻る）。設定で切り替えられます。見出しを左右になぞるか ◀ ▶ でリストを切り替えます。<br>スライドチェック v7</p>`;
+  <p class="hint">画面のどこでも、タップ・左へスライド・長押しで次の一つが済み（○）になります。一つ済にしたら、設定の秒数（初期値 3 秒）が過ぎるまで次は済にできません。順番どおりにだけ済にでき、済になったら動きません（↺ でもとに戻る）。設定で切り替えられます。見出しを左右になぞるか ◀ ▶ でリストを切り替えます。<br>スライドチェック v8</p>`;
 }
 sb.addEventListener("click",e=>{
   const s=cur(),t=e.target.closest("[data-pick],[data-th],[data-up],[data-del],button");if(!t)return;
