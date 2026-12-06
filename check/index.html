@@ -82,6 +82,9 @@ header button:active{transform:scale(.92)}
 /* 最後の特別な項目 */
 .row.special .label{background:var(--label);box-shadow:inset 0 0 0 3px var(--edge),inset 0 0 0 6px var(--label),inset 0 0 0 9px #e8362e;color:#e8362e}
 .row.special.locked .track{opacity:.55}
+.row{touch-action:none}.row.on{cursor:default}
+.row.next .track{animation:nextp 1.4s ease-in-out infinite}
+@keyframes nextp{50%{box-shadow:inset 0 3px 6px rgba(0,0,0,.22),0 0 0 4px var(--o),0 0 14px 3px var(--o)}}
 .row.special.ready .label{animation:ready 1.2s infinite}
 @keyframes ready{50%{box-shadow:inset 0 0 0 3px var(--edge),inset 0 0 0 6px var(--label),inset 0 0 0 9px #e8362e,0 0 22px 6px #ffcf33}}
 .row.special.on .label{background:linear-gradient(120deg,#ff3d6e,#ffb300,#3ddc84,#2aa7ff,#b05cff,#ff3d6e);background-size:300% 100%;
@@ -197,7 +200,7 @@ const KEY = "slidecheck.v1";
 const uid = () => Math.random().toString(36).slice(2,9);
 const sample = () => ({
   sets:[
-    {id:uid(),name:"1〜6 → コーヒー",theme:"yellow",arrows:true,lock:false,
+    {id:uid(),name:"1〜6 → コーヒー",theme:"yellow",arrows:true,lock:false,seq:true,fix:true,
       items:["1","2","3","4","5","6"].map(t=>({t,on:false})),special:{use:true,t:"コーヒー",on:false}}
   ],
   cur:0,sound:true,vol:0.8,vib:true,daily:false,day:today()
@@ -335,43 +338,61 @@ function progress(fx){
   $("bar").firstElementChild.style.width=(rows.length?done/rows.length*100:0)+"%";
   $("count").textContent=done+" / "+rows.length;
   const sp=rowsEl.querySelector(".row.special");
-  if(sp){const ok=regDone();sp.classList.toggle("locked",s.lock&&!ok);sp.classList.toggle("ready",ok&&!s.special.on&&s.items.length>0)}
+  if(sp){const ok=regDone();sp.classList.toggle("locked",(seqOn(s)||s.lock)&&!ok);sp.classList.toggle("ready",ok&&!s.special.on&&s.items.length>0)}
+  const f=firstOpen();[...rowsEl.children].forEach((el,i)=>el.classList.toggle("next",seqOn(s)&&i===f));
 }
 
-/* スライド：つまみを左へ動かすと「済」（実物と同じ向き）。タップでも切り替わる */
+/* 順番・固定の決まり */
+const seqOn=s=>s.seq!==false, fixOn=s=>s.fix!==false;
+function firstOpen(){const rows=allRows();return rows.findIndex(r=>!r.it.on)}
+function allowed(r){
+  const s=cur(),rows=allRows(),i=rows.indexOf(rows.find(x=>x.it===r.it));
+  if(seqOn(s))return rows.slice(0,i).every(x=>x.it.on);
+  return !(r.sp&&s.lock&&!regDone());
+}
+function nope(row,r){
+  const s=cur(),rows=allRows(),f=rows[firstOpen()];
+  row.classList.remove("nope");void row.offsetWidth;row.classList.add("nope");
+  SND.nope();buzz([40,40,40]);
+  toast(seqOn(s)&&f?"順番に。つぎは「"+(f.it.t||"　")+"」":"先にほかを済ませてから");
+}
+
+/* 列ぜんたい（つまみもラベルも）をタップ・スライド・長押し → 済み。済みになったら動かない */
 function bindTrack(row,r){
   const tr=row.querySelector(".track"),kn=row.querySelector(".knob");
-  let x0=0,p0=0,moved=false,id=null,lastP=0,held=false,tm=null;
+  let x0=0,p0=1,moved=false,id=null,lastP=1,held=false,tm=null,blocked=false;
   const stopHold=()=>{clearTimeout(tm);tm=null};
-  tr.addEventListener("pointerdown",e=>{
-    ac();id=e.pointerId;tr.setPointerCapture(id);x0=e.clientX;p0=r.it.on?0:1;moved=false;held=false;lastP=p0;tr.classList.add("drag");
-    // 長押し：動かさずに押し続けると、つまみが自動でスライドする
-    stopHold();tm=setTimeout(()=>{
+  row.addEventListener("pointerdown",e=>{
+    ac();
+    if(r.it.on&&fixOn(cur()))return;            // 済みは動かない
+    id=e.pointerId;row.setPointerCapture(id);x0=e.clientX;p0=r.it.on?0:1;moved=false;held=false;lastP=p0;
+    blocked=!r.it.on&&!allowed(r);
+    if(!blocked)tr.classList.add("drag");
+    stopHold();tm=setTimeout(()=>{       // 長押し：動かさず押し続けるとつまみが自動でスライド
       tm=null;if(moved||id==null)return;held=true;tr.classList.remove("drag");
+      if(blocked){nope(row,r);return}
       SND.slide();buzz(8);set(row,r,!r.it.on);
     },350);
   });
-  tr.addEventListener("pointermove",e=>{
-    if(e.pointerId!==id)return;if(held)return;const dx=e.clientX-x0;if(Math.abs(dx)>6){moved=true;stopHold()}if(!moved)return;
+  row.addEventListener("pointermove",e=>{
+    if(e.pointerId!==id||held)return;
+    const dx=e.clientX-x0;if(Math.abs(dx)>6){moved=true;stopHold()}if(!moved||blocked)return;
     const p=Math.max(0,Math.min(1,p0+dx/(tr.clientWidth*.5)));kn.style.setProperty("--p",p);
     if(Math.abs(p-lastP)>.25){SND.slide();lastP=p}
   });
   const end=e=>{
     if(e.pointerId!==id)return;id=null;stopHold();tr.classList.remove("drag");
     if(held){held=false;return}
-    let want;
-    if(!moved)want=!r.it.on;
-    else want=parseFloat(kn.style.getPropertyValue("--p"))<.5;
+    if(blocked){if(!moved||Math.abs(e.clientX-x0)>20)nope(row,r);kn.style.setProperty("--p",1);return}
+    const want=moved?parseFloat(kn.style.getPropertyValue("--p"))<.5:!r.it.on;
     set(row,r,want);
   };
-  tr.addEventListener("pointerup",end);tr.addEventListener("pointercancel",end);
+  row.addEventListener("pointerup",end);row.addEventListener("pointercancel",end);
 }
 function set(row,r,on){
   const s=cur(),kn=row.querySelector(".knob");
-  if(on&&r.sp&&s.lock&&!regDone()){
-    kn.style.setProperty("--p",1);row.classList.remove("nope");void row.offsetWidth;row.classList.add("nope");
-    SND.nope();buzz([40,40,40]);toast("先にほかを済ませてから");return;
-  }
+  if(on&&!allowed(r)){kn.style.setProperty("--p",1);nope(row,r);return}
+  if(!on&&r.it.on&&fixOn(s)){kn.style.setProperty("--p",0);return}
   kn.style.setProperty("--p",on?0:1);
   if(on===r.it.on){SND.slide();return}
   r.it.on=on;row.classList.toggle("on",on);save();
@@ -448,11 +469,13 @@ function drawSheet(){
     <div class="line"><button class="sb" id="addIt" ${s.items.length>=MAXI?"disabled":""}>＋ 項目を足す</button>
       <span style="flex:1"></span><button class="sb" id="minus" ${s.items.length?"":"disabled"}>−</button><button class="sb" id="plus" ${s.items.length>=MAXI?"disabled":""}>＋</button></div></div>
 
-  <h3>最後の特別な項目（スライドすると派手に）</h3>
+  <h3>最後の特別な項目（スライドすると派手に）と決まり</h3>
   <div class="card">
     <div class="line"><label>使う</label>${tg("spUse",s.special.use)}</div>
     <div class="line"><input type="text" id="spT" value="${esc(s.special.t)}" placeholder="例：コーヒー"></div>
-    <div class="line"><label>ほかが全部済むまで動かない</label>${tg("spLock",s.lock)}</div>
+    <div class="line"><label>順番どおりにしか済にできない</label>${tg("sSeq",seqOn(s))}</div>
+    <div class="line"><label>済になったら動かない（↺ でもとに戻す）</label>${tg("sFix",fixOn(s))}</div>
+    <div class="line"><label>順番オフのとき：最後は、ほかが済むまで動かない</label>${tg("spLock",s.lock)}</div>
     <div class="line"><button class="sb" id="try">演出をためす</button></div>
   </div>
 
@@ -464,7 +487,7 @@ function drawSheet(){
     <div class="line"><label>日付が変わったら全部もとに戻す</label>${tg("gDay",S.daily)}</div>
     <div class="line"><button class="sb red" id="resetAll">全部のリストをもとに戻す</button></div>
   </div>
-  <p class="hint">つまみを左へスライド（またはタップ、長押し）すると済みになります。見出しを左右になぞるか ◀ ▶ でリストを切り替えます。<br>スライドチェック v4</p>`;
+  <p class="hint">列のどこでも、タップ・左へスライド・長押しで済み（○）になります。順番どおりにだけ済にでき、済になったら動きません（↺ でもとに戻る）。設定で切り替えられます。見出しを左右になぞるか ◀ ▶ でリストを切り替えます。<br>スライドチェック v5</p>`;
 }
 sb.addEventListener("click",e=>{
   const s=cur(),t=e.target.closest("[data-pick],[data-th],[data-up],[data-del],button");if(!t)return;
@@ -473,7 +496,7 @@ sb.addEventListener("click",e=>{
   if(t.dataset.up!=null){const i=+t.dataset.up;[s.items[i-1],s.items[i]]=[s.items[i],s.items[i-1]];save();drawSheet();return}
   if(t.dataset.del!=null){s.items.splice(+t.dataset.del,1);save();drawSheet();return}
   switch(t.id){
-    case"addSet":S.sets.push({id:uid(),name:"新しいリスト",theme:"yellow",arrows:false,lock:false,items:[1,2,3].map(n=>({t:"項目"+n,on:false})),special:{use:true,t:"ごほうび",on:false}});S.cur=S.sets.length-1;break;
+    case"addSet":S.sets.push({id:uid(),name:"新しいリスト",theme:"yellow",arrows:false,lock:false,seq:true,fix:true,items:[1,2,3].map(n=>({t:"項目"+n,on:false})),special:{use:true,t:"ごほうび",on:false}});S.cur=S.sets.length-1;break;
     case"dupSet":{const c=JSON.parse(JSON.stringify(s));c.id=uid();c.name+="（コピー）";S.sets.splice(S.cur+1,0,c);S.cur++;break}
     case"delSet":if(S.sets.length>1&&confirm(`「${s.name}」を消しますか？`)){S.sets.splice(S.cur,1);S.cur=Math.max(0,S.cur-1)}break;
     case"addIt":case"plus":if(s.items.length<MAXI)s.items.push({t:String(s.items.length+1),on:false});break;
@@ -494,7 +517,7 @@ sb.addEventListener("input",e=>{
 });
 sb.addEventListener("change",e=>{
   const s=cur(),t=e.target;
-  const m={sArr:v=>s.arrows=v,spUse:v=>s.special.use=v,spLock:v=>s.lock=v,gSnd:v=>S.sound=v,gVib:v=>S.vib=v,gDay:v=>{S.daily=v;S.day=today()}};
+  const m={sArr:v=>s.arrows=v,sSeq:v=>s.seq=v,sFix:v=>s.fix=v,spUse:v=>s.special.use=v,spLock:v=>s.lock=v,gSnd:v=>S.sound=v,gVib:v=>S.vib=v,gDay:v=>{S.daily=v;S.day=today()}};
   if(m[t.id]){m[t.id](t.checked);save();if(t.id==="gSnd"&&t.checked){ac();SND.on(0)}}
   if(t.id==="gVol")SND.on(2);
 });
