@@ -1,5 +1,5 @@
 /* スライドチェック：ファイルを取っておき、オフラインでも開く。ファイルを変えたら VERSION を上げる。 */
-const VERSION = "slidecheck-v3";
+const VERSION = "slidecheck-v4";
 const FILES = ["./", "./index.html", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png"];
 self.addEventListener("install", e => {

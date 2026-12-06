@@ -341,17 +341,24 @@ function progress(fx){
 /* スライド：つまみを左へ動かすと「済」（実物と同じ向き）。タップでも切り替わる */
 function bindTrack(row,r){
   const tr=row.querySelector(".track"),kn=row.querySelector(".knob");
-  let x0=0,p0=0,moved=false,id=null,lastP=0;
+  let x0=0,p0=0,moved=false,id=null,lastP=0,held=false,tm=null;
+  const stopHold=()=>{clearTimeout(tm);tm=null};
   tr.addEventListener("pointerdown",e=>{
-    ac();id=e.pointerId;tr.setPointerCapture(id);x0=e.clientX;p0=r.it.on?0:1;moved=false;lastP=p0;tr.classList.add("drag");
+    ac();id=e.pointerId;tr.setPointerCapture(id);x0=e.clientX;p0=r.it.on?0:1;moved=false;held=false;lastP=p0;tr.classList.add("drag");
+    // 長押し：動かさずに押し続けると、つまみが自動でスライドする
+    stopHold();tm=setTimeout(()=>{
+      tm=null;if(moved||id==null)return;held=true;tr.classList.remove("drag");
+      SND.slide();buzz(8);set(row,r,!r.it.on);
+    },350);
   });
   tr.addEventListener("pointermove",e=>{
-    if(e.pointerId!==id)return;const dx=e.clientX-x0;if(Math.abs(dx)>6)moved=true;if(!moved)return;
+    if(e.pointerId!==id)return;if(held)return;const dx=e.clientX-x0;if(Math.abs(dx)>6){moved=true;stopHold()}if(!moved)return;
     const p=Math.max(0,Math.min(1,p0+dx/(tr.clientWidth*.5)));kn.style.setProperty("--p",p);
     if(Math.abs(p-lastP)>.25){SND.slide();lastP=p}
   });
   const end=e=>{
-    if(e.pointerId!==id)return;id=null;tr.classList.remove("drag");
+    if(e.pointerId!==id)return;id=null;stopHold();tr.classList.remove("drag");
+    if(held){held=false;return}
     let want;
     if(!moved)want=!r.it.on;
     else want=parseFloat(kn.style.getPropertyValue("--p"))<.5;
@@ -457,7 +464,7 @@ function drawSheet(){
     <div class="line"><label>日付が変わったら全部もとに戻す</label>${tg("gDay",S.daily)}</div>
     <div class="line"><button class="sb red" id="resetAll">全部のリストをもとに戻す</button></div>
   </div>
-  <p class="hint">つまみを左へスライド（またはタップ）すると済みになります。見出しを左右になぞるか ◀ ▶ でリストを切り替えます。<br>スライドチェック v2</p>`;
+  <p class="hint">つまみを左へスライド（またはタップ、長押し）すると済みになります。見出しを左右になぞるか ◀ ▶ でリストを切り替えます。<br>スライドチェック v4</p>`;
 }
 sb.addEventListener("click",e=>{
   const s=cur(),t=e.target.closest("[data-pick],[data-th],[data-up],[data-del],button");if(!t)return;
