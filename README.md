@@ -85,3 +85,11 @@ Teams へ自動で上げる（Power Automate などの Webhook）のは、職場
 - `xlsx.js` 外部のものを使わない、最小の .xlsx 書き出し
 - `sw.js` オフラインでも開けるようにする（ファイルを足したら `FILES` に足し、`VERSION` を上げる）
 - `manifest.webmanifest`・`icons/` インストール用
+
+---
+
+# スライドチェック（`check/`）
+
+忘れものチェッカー風のスライドスイッチ。1〜6 とコーヒー。つまみを左へスライドかタップで済み（音・粒・振動）、最後の「コーヒー」は派手な演出。項目の数・文字・色・リストの切り替えは ⚙ の設定で。記録はそのスマホの中だけ。
+
+URL：`https://othermarrow.github.io/Sien/check/`（Chrome で開いて「ホーム画面に追加」）
